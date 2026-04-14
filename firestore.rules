@@ -1,0 +1,242 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    // Collection: equipment
+    // Fields: id, name, type, status, qrCode, lastMaintenance, condition
+    //
+    // Collection: borrowers
+    // Fields: id, name, role, idNumber, department, contactInfo, email, activeBorrows, lateReturns
+    //
+    // Collection: transactions
+    // Fields: id, deviceId, borrowerId, borrowerRole, checkoutTime, expectedReturn, actualReturn, status, conditionOnReturn, notes
+    //
+    // Collection: rules
+    // Fields: role, maxItems, maxDurationHours, priority
+    // ===============================================================
+
+    // Helper Functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        (request.auth.token.email.lower() == "jayar.escrin2017@gmail.com") ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+      );
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && (
+        (resource.data.userId != null && request.auth.uid == resource.data.userId) ||
+        (resource.data.uid != null && request.auth.uid == resource.data.uid)
+      );
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidEquipment(data) {
+      return hasRequiredFields(['name', 'type', 'status']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 200 &&
+             data.type is string &&
+             data.status in ['Available', 'Borrowed', 'Damaged', 'Maintenance', 'Requested'];
+    }
+
+    function isValidBorrower(data) {
+      return hasRequiredFields(['name', 'role', 'idNumber', 'email']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.role in ['student', 'faculty', 'staff', 'user', 'ojt'] &&
+             data.idNumber is string && data.idNumber.size() > 0 && data.idNumber.size() < 50 &&
+             data.email is string && isValidEmail(data.email);
+    }
+
+    function isValidTransaction(data) {
+      return hasRequiredFields(['deviceId', 'borrowerId', 'status', 'checkoutTime']) &&
+             data.deviceId is string && data.borrowerId is string &&
+             data.status in ['active', 'returned', 'overdue', 'pending'];
+    }
+
+    function isValidFacility(data) {
+      return hasRequiredFields(['name', 'type', 'status']) &&
+             data.name is string && data.type is string &&
+             data.status in ['Available', 'Occupied', 'Maintenance', 'Requested', 'Closed'];
+    }
+
+    function isValidBooking(data) {
+      return hasRequiredFields(['facilityId', 'status']) &&
+             data.facilityId is string && 
+             data.status in ['pending', 'active', 'completed', 'cancelled'];
+    }
+
+    function isValidMaintenanceRequest(data) {
+      return hasRequiredFields(['deviceName', 'issueDescription', 'urgency', 'status']) &&
+             data.deviceName is string && data.deviceName.size() > 0 && data.deviceName.size() < 200 &&
+             data.issueDescription is string && data.issueDescription.size() > 0 && data.issueDescription.size() < 2000 &&
+             data.urgency in ['low', 'medium', 'high'] &&
+             data.status in ['pending', 'in_progress', 'completed', 'cancelled'];
+    }
+
+    function isValidCategory(data) {
+      return hasRequiredFields(['name', 'createdAt']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100;
+    }
+
+    // Rules
+    match /categories/{categoryId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidCategory(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isAdmin() || (isOwner(userId) && hasRequiredFields(['email', 'role', 'uid']) && 
+                      request.resource.data.role == 'client' && 
+                      request.resource.data.uid == userId);
+      allow update: if isAdmin() || (isOwner(userId) && request.resource.data.role == resource.data.role);
+      allow delete: if isAdmin();
+    }
+
+    match /equipment/{deviceId} {
+      allow read: if isAuthenticated();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (isAuthenticated() && 
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'quantity']) &&
+        resource.data.status != 'Maintenance' &&
+        (
+          (resource.data.status == 'Available' && request.resource.data.status == 'Requested') ||
+          (resource.data.status == 'Requested' && request.resource.data.status == 'Borrowed') ||
+          (resource.data.status == 'Borrowed' && request.resource.data.status == 'Available') ||
+          (resource.data.status == 'Available' && request.resource.data.status == 'Borrowed') ||
+          (resource.data.status == 'Available' && request.resource.data.status == 'Maintenance') ||
+          (resource.data.status == 'Borrowed' && request.resource.data.status == 'Maintenance')
+        )
+      );
+    }
+
+    match /borrowers/{borrowerId} {
+      allow get: if (isAuthenticated() && (
+        isAdmin() || 
+        (resource.data.uid != null && resource.data.uid == request.auth.uid) || 
+        (resource.data.email != null && resource.data.email.lower() == request.auth.token.email.lower())
+      )) || (resource.data.role == 'ojt'); // Allow reading OJT profiles for the kiosk (public)
+      allow list: if isAuthenticated() || (resource.data.role == 'ojt'); // Allow querying OJT profiles for the kiosk (public)
+      allow create: if (isAdmin() || (isAuthenticated() && request.resource.data.email.lower() == request.auth.token.email.lower())) && isValidBorrower(request.resource.data);
+      allow update: if isAdmin() || (isAuthenticated() && (resource.data.uid == request.auth.uid || (resource.data.email != null && resource.data.email.lower() == request.auth.token.email.lower())));
+      allow delete: if isAdmin();
+    }
+
+    match /transactions/{transactionId} {
+      allow get: if isAuthenticated() && (
+        isAdmin() || 
+        (resource.data.userId != null && resource.data.userId == request.auth.uid) ||
+        (resource.data.borrowerId != null && exists(/databases/$(database)/documents/borrowers/$(resource.data.borrowerId)) && 
+         get(/databases/$(database)/documents/borrowers/$(resource.data.borrowerId)).data.uid == request.auth.uid) ||
+        (resource.data.borrowerEmail != null && resource.data.borrowerEmail.lower() == request.auth.token.email.lower())
+      );
+      allow list: if isAuthenticated();
+      allow create, update: if isAuthenticated() && isValidTransaction(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /rules/{role} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+
+    match /facilities/{facilityId} {
+      allow read: if isAuthenticated();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (isAuthenticated() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']));
+    }
+
+    match /facility_bookings/{bookingId} {
+      allow get: if isAuthenticated() && (
+        isAdmin() || 
+        (resource.data.userId != null && resource.data.userId == request.auth.uid) ||
+        (resource.data.borrowerId != null && exists(/databases/$(database)/documents/borrowers/$(resource.data.borrowerId)) && 
+         get(/databases/$(database)/documents/borrowers/$(resource.data.borrowerId)).data.uid == request.auth.uid) ||
+        (resource.data.borrowerEmail != null && resource.data.borrowerEmail.lower() == request.auth.token.email.lower())
+      );
+      allow list: if isAuthenticated();
+      allow create, update: if isAuthenticated() && isValidBooking(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /maintenance_logs/{logId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /maintenance_requests/{requestId} {
+      allow read: if isAuthenticated() && (
+        isAdmin() || 
+        (resource.data.userId != null && resource.data.userId == request.auth.uid) ||
+        (resource.data.borrowerId != null && exists(/databases/$(database)/documents/borrowers/$(resource.data.borrowerId)) && 
+         get(/databases/$(database)/documents/borrowers/$(resource.data.borrowerId)).data.uid == request.auth.uid) ||
+        (resource.data.clientContact != null && resource.data.clientContact.lower() == request.auth.token.email.lower())
+      );
+      allow create: if isAuthenticated() && isValidMaintenanceRequest(request.resource.data);
+      allow update: if isAdmin() || (isAuthenticated() && isValidMaintenanceRequest(request.resource.data));
+      allow delete: if isAdmin();
+    }
+
+    match /settings/{settingId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isAuthenticated() && (
+        isAdmin() || 
+        (resource.data.userId != null && (resource.data.userId == request.auth.uid || resource.data.userId == 'admin'))
+      );
+      allow list: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow delete: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    match /ojt_attendance/{attendanceId} {
+      allow read: if isAdmin() || (isAuthenticated() && (resource.data.studentId == request.auth.uid || get(/databases/$(database)/documents/borrowers/$(resource.data.studentId)).data.role == 'ojt')) || (resource.data.studentId != null && get(/databases/$(database)/documents/borrowers/$(resource.data.studentId)).data.role == 'ojt');
+      allow create, update: if isAdmin() || isAuthenticated() || (request.resource.data.studentId != null && get(/databases/$(database)/documents/borrowers/$(request.resource.data.studentId)).data.role == 'ojt');
+      allow delete: if isAdmin();
+    }
+
+    match /AdminLog/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /admin_logs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() || isAuthenticated();
+      allow update, delete: if isAdmin();
+    }
+
+    match /audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin();
+      allow update, delete: if isAdmin();
+    }
+  }
+}

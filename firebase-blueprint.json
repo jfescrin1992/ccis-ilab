@@ -1,0 +1,247 @@
+{
+  "entities": {
+    "Equipment": {
+      "title": "Equipment",
+      "description": "A piece of lab equipment (computer, peripheral, etc.)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique device ID" },
+        "name": { "type": "string", "description": "Device name" },
+        "type": { "type": "string", "description": "Device type (PC, Monitor, Mouse, etc.)" },
+        "status": { "type": "string", "enum": ["Available", "Borrowed", "Damaged", "Maintenance"], "description": "Current status" },
+        "qrCode": { "type": "string", "description": "QR code reference" },
+        "lastMaintenance": { "type": "string", "format": "date-time", "description": "Last maintenance date" },
+        "condition": { "type": "string", "description": "Physical condition" },
+        "serialNumber": { "type": "string", "description": "Manufacturer serial number" },
+        "dateAcquired": { "type": "string", "format": "date", "description": "Date the equipment was acquired" },
+        "estimatedLifespan": { "type": "string", "description": "Estimated lifespan of the equipment" },
+        "officeLocation": { "type": "string", "description": "Specific office or location" },
+        "poNumber": { "type": "string", "description": "Purchase Order number" },
+        "description": { "type": "string", "description": "Detailed description" },
+        "personLiable": { "type": "string", "description": "Person responsible for the equipment" },
+        "hasSerial": { "type": "boolean", "description": "Whether the equipment has a serial number and related fields" },
+        "quantity": { "type": "integer", "description": "Number of items available" }
+      },
+      "required": ["id", "name", "type", "status", "quantity"]
+    },
+    "Borrower": {
+      "title": "Borrower",
+      "description": "A person who can borrow equipment",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique borrower ID" },
+        "uid": { "type": "string", "description": "Firebase UID" },
+        "name": { "type": "string", "description": "Full name" },
+        "role": { "type": "string", "enum": ["student", "faculty", "staff", "user"], "description": "User role" },
+        "idNumber": { "type": "string", "description": "Student/Employee ID number" },
+        "department": { "type": "string", "description": "Department or Course" },
+        "email": { "type": "string", "description": "Registered email" },
+        "contactInfo": { "type": "string", "description": "Phone or additional contact info" },
+        "activeBorrows": { "type": "integer", "description": "Number of currently borrowed items" },
+        "lateReturns": { "type": "integer", "description": "Count of late returns" }
+      },
+      "required": ["name", "role", "idNumber", "email"]
+    },
+    "BorrowTransaction": {
+      "title": "Borrow Transaction",
+      "description": "A record of a borrowing event",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Transaction ID" },
+        "deviceId": { "type": "string", "description": "ID of the borrowed device" },
+        "borrowerId": { "type": "string", "description": "ID of the borrower" },
+        "borrowerRole": { "type": "string", "description": "Role of the borrower at time of transaction" },
+        "checkoutTime": { "type": "string", "format": "date-time", "description": "Time of checkout" },
+        "expectedReturn": { "type": "string", "format": "date-time", "description": "Expected return time" },
+        "actualReturn": { "type": "string", "format": "date-time", "description": "Actual return time" },
+        "status": { "type": "string", "enum": ["active", "returned", "overdue"], "description": "Transaction status" },
+        "conditionOnReturn": { "type": "string", "description": "Condition when returned" },
+        "notes": { "type": "string", "description": "Additional notes" }
+      },
+      "required": ["id", "deviceId", "borrowerId", "checkoutTime", "expectedReturn", "status"]
+    },
+    "Rule": {
+      "title": "Borrowing Rule",
+      "description": "Rules for borrowing based on role",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["student", "faculty", "staff", "user"], "description": "Role this rule applies to" },
+        "maxItems": { "type": "integer", "description": "Maximum items allowed" },
+        "maxDurationHours": { "type": "integer", "description": "Maximum duration in hours" },
+        "priority": { "type": "integer", "description": "Priority level" }
+      },
+      "required": ["role", "maxItems", "maxDurationHours"]
+    },
+    "Facility": {
+      "title": "Facility",
+      "description": "A lab facility or room that can be booked",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique facility ID" },
+        "name": { "type": "string", "description": "Facility name" },
+        "type": { "type": "string", "description": "Facility type (Lab, Meeting Room, etc.)" },
+        "capacity": { "type": "integer", "description": "Maximum capacity" },
+        "status": { "type": "string", "enum": ["Available", "Occupied", "Maintenance", "Requested", "Closed"], "description": "Current status" },
+        "description": { "type": "string", "description": "Brief description" },
+        "location": { "type": "string", "description": "Physical location" },
+        "amenities": { "type": "array", "items": { "type": "string" }, "description": "List of amenities" }
+      },
+      "required": ["id", "name", "type", "status"]
+    },
+    "FacilityBooking": {
+      "title": "Facility Booking",
+      "description": "A record of a facility booking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Booking ID" },
+        "facilityId": { "type": "string", "description": "ID of the booked facility" },
+        "borrowerId": { "type": "string", "description": "ID of the borrower" },
+        "startTime": { "type": "string", "format": "date-time", "description": "Start time" },
+        "endTime": { "type": "string", "format": "date-time", "description": "End time" },
+        "purpose": { "type": "string", "description": "Purpose of booking" },
+        "status": { "type": "string", "enum": ["pending", "active", "completed", "cancelled"], "description": "Booking status" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Time of creation" }
+      },
+      "required": ["id", "facilityId", "borrowerId", "startTime", "endTime", "status"]
+    },
+    "MaintenanceLog": {
+      "title": "Maintenance Log",
+      "description": "Record of maintenance performed on an equipment",
+      "type": "object",
+      "properties": {
+        "equipmentId": { "type": "string", "description": "ID of the equipment" },
+        "technicianName": { "type": "string", "description": "Name of the technician" },
+        "date": { "type": "string", "format": "date-time", "description": "Date of maintenance" },
+        "findings": { "type": "string", "description": "Issues found during check" },
+        "actionTaken": { "type": "string", "description": "Actions performed" },
+        "previousCondition": { "type": "string", "description": "Condition before maintenance" },
+        "newCondition": { "type": "string", "description": "Condition after maintenance" },
+        "previousStatus": { "type": "string", "description": "Status before maintenance" },
+        "newStatus": { "type": "string", "description": "Status after maintenance" }
+      },
+      "required": ["equipmentId", "technicianName", "date", "findings", "actionTaken", "previousCondition", "newCondition", "previousStatus", "newStatus"]
+    },
+    "MaintenanceRequest": {
+      "title": "Maintenance Request",
+      "description": "A request for maintenance on a device",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Request ID" },
+        "borrowerId": { "type": "string", "description": "ID of the borrower (optional for random clients)" },
+        "clientName": { "type": "string", "description": "Name of the random client" },
+        "clientContact": { "type": "string", "description": "Contact details of the random client" },
+        "equipmentId": { "type": "string", "description": "ID of the equipment (optional)" },
+        "deviceName": { "type": "string", "description": "Name of the device" },
+        "issueDescription": { "type": "string", "description": "Description of the issue" },
+        "urgency": { "type": "string", "enum": ["low", "medium", "high"], "description": "Urgency level" },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "completed", "cancelled"], "description": "Request status" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Time of creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Time of last update" },
+        "adminNotes": { "type": "string", "description": "Notes from the administrator" }
+      },
+      "required": ["id", "deviceName", "issueDescription", "urgency", "status", "createdAt", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "App Notification",
+      "description": "A notification for a user or admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Notification ID" },
+        "userId": { "type": "string", "description": "ID of the user (or 'admin')" },
+        "message": { "type": "string", "description": "Notification message" },
+        "type": { "type": "string", "enum": ["due_reminder", "overdue_alert", "booking_completed", "general"], "description": "Type of notification" },
+        "read": { "type": "boolean", "description": "Whether the notification has been read" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Time of creation" },
+        "link": { "type": "string", "description": "Optional link to navigate to" }
+      },
+      "required": ["id", "userId", "message", "type", "read", "createdAt"]
+    },
+    "NotificationSettings": {
+      "title": "Notification Settings",
+      "description": "Global settings for notifications",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Settings ID" },
+        "dueReminderHours": { "type": "integer", "description": "Hours before due date to send reminder" },
+        "notifyAdmin": { "type": "boolean", "description": "Whether to notify admins" },
+        "notifyUser": { "type": "boolean", "description": "Whether to notify users" },
+        "lastChecked": { "type": "string", "format": "date-time", "description": "Last time due dates were checked" }
+      },
+      "required": ["id", "dueReminderHours", "notifyAdmin", "notifyUser", "lastChecked"]
+    },
+    "User": {
+      "title": "User",
+      "description": "Represents a user in the system with roles.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "description": "The user's email." },
+        "role": { "type": "string", "enum": ["admin", "client"], "description": "The user's role." },
+        "uid": { "type": "string", "description": "The user's Firebase UID." }
+      },
+      "required": ["email", "role"]
+    },
+    "EquipmentCategory": {
+      "title": "Equipment Category",
+      "description": "A category for grouping equipment",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique category ID" },
+        "name": { "type": "string", "description": "Category name" },
+        "description": { "type": "string", "description": "Category description" },
+        "icon": { "type": "string", "description": "Icon name" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Time of creation" }
+      },
+      "required": ["id", "name", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/categories/{categoryId}": {
+      "schema": "EquipmentCategory",
+      "description": "Collection of equipment categories"
+    },
+    "/equipment/{deviceId}": {
+      "schema": "Equipment",
+      "description": "Collection of lab equipment"
+    },
+    "/borrowers/{borrowerId}": {
+      "schema": "Borrower",
+      "description": "Collection of registered borrowers"
+    },
+    "/transactions/{transactionId}": {
+      "schema": "BorrowTransaction",
+      "description": "Collection of borrowing transactions"
+    },
+    "/rules/{role}": {
+      "schema": "Rule",
+      "description": "Configuration rules for each role"
+    },
+    "/facilities/{facilityId}": {
+      "schema": "Facility",
+      "description": "Collection of lab facilities"
+    },
+    "/facility_bookings/{bookingId}": {
+      "schema": "FacilityBooking",
+      "description": "Collection of facility bookings"
+    },
+    "/maintenance_logs/{logId}": {
+      "schema": "MaintenanceLog",
+      "description": "Collection of maintenance logs"
+    },
+    "/maintenance_requests/{requestId}": {
+      "schema": "MaintenanceRequest",
+      "description": "Collection of maintenance requests"
+    },
+    "/notifications/{notificationId}": {
+      "schema": "AppNotification",
+      "description": "Collection of app notifications"
+    },
+    "/settings/{settingId}": {
+      "schema": "NotificationSettings",
+      "description": "Collection of global settings"
+    },
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Collection of users and their roles."
+    }
+  }
+}
